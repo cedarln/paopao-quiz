@@ -4,7 +4,7 @@
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Android%20%7C%20Web-green)
-![Version](https://img.shields.io/badge/version-1.8.9-orange)
+![Version](https://img.shields.io/badge/version-1.9.0-orange)
 
 ---
 
@@ -88,10 +88,11 @@ cd android && ./gradlew assembleRelease
 
 ## 📦 版本
 
-当前版本 **v1.8.9**，完整安装包与历史版本见 [Releases](https://github.com/cedarln/paopao-quiz/releases)。
+当前版本 **v1.9.0**，完整安装包与历史版本见 [Releases](https://github.com/cedarln/paopao-quiz/releases)。
 
 这里只记录改动较大的版本：
 
+- **v1.9.0** — 题目支持题干配图（点击看大图，离线缓存）；补齐 N5 真题听力：2012/2013 图片题 16 题、2018 卷听力 23 题
 - **v1.8.7** — 错题本升级为间隔重复复习：到期题目排成每日队列，答对延后、答错回炉，连对 3 次标记已掌握；全局文字对比度修复
 - **v1.8.6** — 首页整体瘦身重排；学习日历改月视图；角标已读即隐；深色主题可读性修复
 - **v1.8.5** — 精听改成盲听：先听再看，逐句揭示，可重听与本句循环

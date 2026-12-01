@@ -285,6 +285,7 @@
     [
       'audio', 'audioText', 'audio_text', 'audioUrl', 'audio_url',
       'audio_script', 'mp3', 'sound', 'listening', 'speech', 'tts',
+      'imageUrl', 'image_url', 'questionImage', 'question_image',
       'optionResults'
     ].forEach(key => {
       if (q[key] !== undefined && q[key] !== null && q[key] !== '') out[key] = q[key];
@@ -351,6 +352,48 @@
     if (Array.isArray(bank.audioRange) && (id < Number(bank.audioRange[0]) || id > Number(bank.audioRange[1]))) return '';
     const ext = typeof bank.audioExt === 'string' && /^\.[a-z0-9]+$/i.test(bank.audioExt) ? bank.audioExt : '.m4a';
     return joinUrl(bank.audioBase, `${id}${ext}`);
+  }
+
+  // ----- 题干图片（v1.9.0）-----
+  // 与音频同一套解析规则，图片放在仓库 img/ 下：
+  //   q.imageUrl 绝对 URL / data:      → 用它
+  //   q.imageUrl 形如 img/<key>/x.png  → 拼到仓库 raw 前缀
+  //   bank.imageBase + q.imageUrl      → 拼到题库自己声明的前缀
+  // 缓存复用音频的 IndexedDB 通道（getAudioBlob），开考前与听力一起预取，离线也能看图。
+  function resolveImageUrl(raw, bankKey) {
+    const bank = (window.QUIZ_DATA || {})[bankKey] || {};
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value) return '';
+    if (/^(https?:)?\/\//i.test(value) || value.startsWith('data:')) return value;
+    const rel = value.replace(/^\.?\//, '');
+    if (rel.startsWith('img/')) return joinUrl(RAW_REPO_BASE(), rel);
+    if (typeof bank.imageBase === 'string' && bank.imageBase.trim()) return joinUrl(bank.imageBase, rel);
+    return rel;
+  }
+
+  // 统一识别题干图片，兼容 imageUrl / image_url / questionImage
+  function getQuestionImage(q) {
+    if (!q) return null;
+    const bankKey = bankKeyOf(q);
+    const raw = (typeof q.imageUrl === 'string' && q.imageUrl)
+      || (typeof q.image_url === 'string' && q.image_url)
+      || (typeof q.questionImage === 'string' && q.questionImage) || '';
+    const url = resolveImageUrl(raw, bankKey);
+    if (!url) return null;
+    return { src: url, bankKey, cacheKey: audioCacheKey(bankKey, url) };
+  }
+
+  // 一组题目里需要联网取的题干图片（按 cacheKey 去重）
+  function collectImageTargets(questions, bankKey) {
+    const targets = [];
+    const seen = {};
+    (questions || []).forEach(q => {
+      const img = getQuestionImage(bankKey ? { ...q, subjectKey: bankKey } : q);
+      if (!img || seen[img.cacheKey]) return;
+      seen[img.cacheKey] = true;
+      targets.push(img);
+    });
+    return targets;
   }
 
   function audioCacheKey(bankKey, url) {
@@ -510,20 +553,21 @@
     return targets;
   }
 
-  // 考前预取：考试中途断网就听不到听力了，所以开考前先把这批音频落到本地缓存。
+  // 考前预取：考试中途断网就听不到听力/看不到题图了，所以开考前先把这批媒体落到本地缓存。
   // 不阻塞开考 —— 下载在后台跑，已缓存的部分立刻能播。
   function ensureExamAudio(bankKey, questions) {
-    const targets = collectAudioTargets(questions, bankKey);
+    const targets = collectAudioTargets(questions, bankKey)
+      .concat(collectImageTargets(questions, bankKey));
     if (!targets.length) return;
     audioCacheStats().then(stats => {
       const missing = targets.filter(t => !(stats.banks[t.bankKey || '?'] || {}).files
         || !stats.banks[t.bankKey || '?'].files.includes(t.cacheKey));
       if (!missing.length) return;
       if (navigator.onLine === false) {
-        showToast(`离线，${missing.length} 段听力尚未下载，考试里可能听不到音频`);
+        showToast(`离线，${missing.length} 个听力/图片尚未下载，考试里可能显示不全`);
         return;
       }
-      showToast(`开始下载 ${missing.length} 段未缓存的听力，下载后离线可重复播放`);
+      showToast(`开始下载 ${missing.length} 个未缓存的听力音频与题图，完成后离线可用`);
       let done = 0, failed = 0;
       const queue = missing.slice();
       const worker = () => {
@@ -535,8 +579,8 @@
       };
       // 三路并发：raw.githubusercontent 单连接会限速，串行下载整包听力太慢
       Promise.all([worker(), worker(), worker()]).then(() => {
-        if (failed) showToast(`听力缓存完成 ${done} 段，失败 ${failed} 段（播放时会重试）`);
-        else showToast(`听力已全部缓存到本地（${done} 段），之后离线也能播`);
+        if (failed) showToast(`缓存完成 ${done} 个，失败 ${failed} 个（播放时会重试）`);
+        else showToast(`已全部缓存到本地（${done} 个），之后离线也能用`);
         refreshAudioCacheBar();
       });
     });
@@ -1867,6 +1911,21 @@
   }
 
   // ===== 渲染题目 =====
+  // 题干图片全屏查看：点图放大，点任意处或按返回键关闭（modal-overlay 会被 closeTopOverlay 处理）
+  function openImageViewer(src) {
+    let modal = $('image-viewer-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'image-viewer-modal';
+      modal.className = 'modal-overlay image-viewer-overlay';
+      modal.innerHTML = '<img alt="题干大图" />';
+      modal.addEventListener('click', () => { modal.style.display = 'none'; });
+      document.body.appendChild(modal);
+    }
+    modal.querySelector('img').src = src;
+    modal.style.display = 'flex';
+  }
+
   function renderQuestion() {
     const q = state.questions[state.currentIndex];
     const paperSection = (state.paperMode && state.isExam)
@@ -1951,6 +2010,46 @@
       audioHint.style.display = 'block';
     } else if (audioHint) {
       audioHint.style.display = 'none';
+    }
+
+    // 题干图片（v1.9.0）：有 imageUrl 的题在题干下方展示，点击放大查看。
+    // 图片走 getAudioBlob 的 IndexedDB 缓存，命中后用 objectURL 展示（离线也能看）。
+    let imageWrap = $('question-image');
+    if (imageWrap && imageWrap._objUrl) {
+      URL.revokeObjectURL(imageWrap._objUrl);
+      imageWrap._objUrl = null;
+    }
+    const imageTarget = getQuestionImage(q);
+    if (imageTarget) {
+      if (!imageWrap) {
+        imageWrap = document.createElement('div');
+        imageWrap.id = 'question-image';
+        imageWrap.className = 'question-image';
+        imageWrap.innerHTML = '<img alt="题干图片（点击放大）" />';
+        imageWrap.addEventListener('click', () => {
+          const inner = imageWrap.querySelector('img');
+          if (inner && inner.src) openImageViewer(inner.src);
+        });
+        $('question-text').insertAdjacentElement('afterend', imageWrap);
+      }
+      imageWrap.style.display = 'none';
+      const renderIdx = state.currentIndex;
+      const imgEl = imageWrap.querySelector('img');
+      getAudioBlob(imageTarget.src, imageTarget.cacheKey, imageTarget.bankKey)
+        .then(blob => {
+          // 等待期间已切到别的题：丢弃，避免把上一题的图挂上来
+          if (state.currentIndex !== renderIdx || $('question-image') !== imageWrap) return;
+          const objUrl = URL.createObjectURL(blob);
+          imageWrap._objUrl = objUrl;
+          imgEl.src = objUrl;
+          imageWrap.style.display = 'block';
+        })
+        .catch(() => {
+          if (state.currentIndex !== renderIdx) return;
+          imageWrap.style.display = 'none';
+        });
+    } else if (imageWrap) {
+      imageWrap.style.display = 'none';
     }
 
     // 收藏按钮状态
@@ -4380,7 +4479,7 @@
   // 浏览器里打开时退化为「跳转浏览器下载 APK」。
   // 版本号三处必须一起改：这里、android/app/build.gradle 的 versionName、package.json。
   // 落后于 Release tag 会让「发现新版本」弹窗永远消不掉；tools/build-www.js 每次构建都会核对。
-  const APP_VERSION = '1.8.9';
+  const APP_VERSION = '1.9.0';
   const GITHUB_OWNER = 'cedarln';
   const GITHUB_REPO = 'paopao-quiz';
   const API_LATEST = 'https://api.github.com/repos/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/releases/latest';

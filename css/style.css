@@ -1055,6 +1055,36 @@ body.custom-bg::before {
   line-height: 1.5;
 }
 
+/* 题干图片（v1.9.0）：题干下方展示，点击全屏放大 */
+.question-image {
+  display: none;
+  margin: -6px 0 16px;
+  text-align: center;
+}
+
+.question-image img {
+  max-width: 100%;
+  max-height: 42vh;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  cursor: zoom-in;
+}
+
+.image-viewer-overlay {
+  background: rgba(0, 0, 0, 0.92);
+  z-index: 1200;
+  padding: 12px;
+  cursor: zoom-out;
+}
+
+.image-viewer-overlay img {
+  max-width: 100%;
+  max-height: 96vh;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
 .options-list {
   display: flex;
   flex-direction: column;
